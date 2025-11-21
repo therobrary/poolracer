@@ -10,10 +10,11 @@
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
-    "phaser": "^3.85.2",
-    "@cloudflare/kv-asset-handler": "^0.3.4"
+    "@cloudflare/kv-asset-handler": "^0.3.4",
+    "phaser": "^3.85.2"
   },
   "devDependencies": {
+    "@playwright/test": "^1.56.1",
     "wrangler": "^4.20.1"
   },
   "engines": {

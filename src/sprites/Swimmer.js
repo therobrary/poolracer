@@ -1,78 +1,62 @@
+import { physicsConfig } from '../config/physicsConfig.js';
+import { SwimmerLogic } from './SwimmerLogic.js';
+
 export default class Swimmer {
     constructor(scene, x, y, lane, isPlayer = false, strokeType = 'freestyle', isPortraitMode = false) {
         this.scene = scene;
-        this.lane = lane;
-        this.isPlayer = isPlayer;
-        this.strokeType = strokeType;
-        this.isPortraitMode = true;
+
+        // Initialize Logic
+        const minSkill = physicsConfig.aiSkillMin;
+        const maxSkill = physicsConfig.aiSkillMax;
+        const skill = isPlayer ? 1.0 : Phaser.Math.FloatBetween(minSkill, maxSkill);
+
+        this.logic = new SwimmerLogic(lane, isPlayer, strokeType, skill);
+
+        // Visual State
         this.x = x;
         this.y = y;
         this.startX = x;
         this.startY = y;
+        this.isPortraitMode = true;
         
-        // Swimming stats
-        this.speed = 0;
-        this.baseSpeed = 70; // Further reduced from 80 to slow down player
-        this.momentum = 0; // Current forward momentum
-        this.maxMomentum = 6.5; // Further reduced from 150 to cap maximum speed
-        this.momentumDecay = 4; // Increased from 30 for faster momentum loss
-        this.lastStrokeTime = 0;
-        this.strokeCount = 0;
-        this.hasStartedSwimming = false;
-        this.lastStrokeKey = null; // Track last key pressed for alternation
-        this.expectedNextKey = 'left'; // Start expecting left key
-        this.hasDived = false; // Track if player has dived to start
-        this.position = 0; // Distance swum
-        this.finished = false;
-        this.finishTime = 0;
-        
-        // Dive timing bonus tracking
-        this.diveBonus = 1.0; // Multiplier from dive timing
-        this.diveBonusDecayRate = 0.02; // Rate at which dive bonus decays
-        
-        // Miss tap penalty tracking
-        this.speedPenaltyTimer = 0; // Time remaining for speed penalty
-        this.speedPenaltyMultiplier = 1.0; // Speed reduction multiplier
-        
-        // Click frequency tracking (Option B)
-        this.clickHistory = []; // Store timestamps of recent clicks
-        this.clickFrequencyWindow = 2000; // Track clicks over last 2 seconds
-        this.maxClickFrequency = 10; // Maximum clicks per second for bonus calculation
-        this.frequencySpeedMultiplier = 1.0; // Speed multiplier based on click frequency
-        
-        // Recent click rate tracking (Option C)
-        this.recentClickTimes = []; // Store last 5 click times for rate calculation
-        this.maxRecentClicks = 5; // Number of recent clicks to track
-        this.baseClickRate = 2.0; // Expected clicks per second for normal speed
-        this.clickRateMultiplier = 1.0; // Speed multiplier based on recent click rate
-        
-        // Miss tap tracking
-        this.missTapCount = 0; // Track number of wrong key presses
-        this.totalTapCount = 0; // Track total taps for accuracy calculation
-        
-        // AI properties
-        this.aiSkill = isPlayer ? 1.0 : Phaser.Math.FloatBetween(1.2, 1.6); // AI skill range 120-160% for competitive racing
-        this.aiRhythmTimer = 0;
-        this.aiStrokeInterval = Phaser.Math.FloatBetween(0.8, 1.2);
+        // Map logic properties to this for compatibility with Scene
+        // (Scene accesses swimmer.lane, swimmer.isPlayer, etc.)
+        this.lane = lane;
+        this.isPlayer = isPlayer;
+        this.strokeType = strokeType;
         
         this.createVisuals();
     }
     
-    // Get stroke-specific speed multiplier based on real swimming times
-    getStrokeSpeedMultiplier() {
-        switch (this.strokeType) {
-            case 'freestyle':
-                return 1.0; // Baseline speed (fastest stroke)
-            case 'butterfly':
-                return 0.9; // 10% slower than freestyle
-            case 'breaststroke':
-                return 0.8; // 20% slower than freestyle
-            case 'backstroke':
-                return 0.7; // 30% slower than freestyle
-            default:
-                return 1.0;
-        }
-    }
+    // Proxy properties to logic
+    get speed() { return this.logic.speed; }
+    set speed(v) { this.logic.speed = v; } // Setter needed if scene modifies it directly (e.g. tests)
+
+    get momentum() { return this.logic.momentum; }
+    set momentum(v) { this.logic.momentum = v; }
+
+    get position() { return this.logic.position; }
+    set position(v) { this.logic.position = v; }
+
+    get finished() { return this.logic.finished; }
+    set finished(v) { this.logic.finished = v; }
+
+    get finishTime() { return this.logic.finishTime; }
+    set finishTime(v) { this.logic.finishTime = v; }
+
+    get hasDived() { return this.logic.hasDived; }
+    set hasDived(v) { this.logic.hasDived = v; }
+
+    get expectedNextKey() { return this.logic.expectedNextKey; }
+
+    get missTapCount() { return this.logic.missTapCount; }
+    get totalTapCount() { return this.logic.totalTapCount; }
+
+    get frequencySpeedMultiplier() { return this.logic.frequencySpeedMultiplier; }
+    get clickRateMultiplier() { return this.logic.clickRateMultiplier; }
+    get diveBonus() { return this.logic.diveBonus; }
+    get speedPenaltyMultiplier() { return this.logic.speedPenaltyMultiplier; }
+    get speedPenaltyTimer() { return this.logic.speedPenaltyTimer; }
     
     createVisuals() {
         // Determine team colors based on lane
@@ -100,42 +84,37 @@ export default class Swimmer {
         }
         
         // Swimmer oriented upwards (head at top, feet at bottom)
-        // Calculations are relative to this.x (horizontal center of lane) and this.y (vertical position, moves upwards)
-        
-        const headY = this.y - 12; // Head towards top (smaller Y is "up")
-        const bodyY = this.y;     // Body center
-        const armY = this.y;      // Arms centered with body
-        const legY = this.y + 8;  // Legs below body (larger Y is "down")
-        const feetY = legY + 8;   // Feet at the end of legs
+        const headY = this.y - 12;
+        const bodyY = this.y;
+        const armY = this.y;
+        const legY = this.y + 8;
+        const feetY = legY + 8;
 
         // Create swimmer body (torso in swimsuit) - vertical orientation
-        this.body = this.scene.add.rectangle(this.x, bodyY, 10, 20, swimsuitColor); // width 10, height 20
+        this.body = this.scene.add.rectangle(this.x, bodyY, 10, 20, swimsuitColor);
         
         // Create swimmer head (skin tone) - above body
         this.head = this.scene.add.circle(this.x, headY, 5, skinColor);
         this.head.setStrokeStyle(1, 0xd4a574, 1);
         
-        // Create swim cap (on top part of head)
-        // Arc is drawn from startAngle to endAngle. For top half, 180 to 0 degrees.
+        // Create swim cap
         this.cap = this.scene.add.arc(this.x, headY - 2, 5, Phaser.Math.DegToRad(180), Phaser.Math.DegToRad(0), false, capColor);
         this.cap.setStrokeStyle(0.5, 0x000000, 0.3);
         
-        // Create arms (skin tone) - sides of body, oriented vertically
-        this.leftArm = this.scene.add.rectangle(this.x - 7, armY, 3, 8, skinColor); // width 3, height 8
-        this.rightArm = this.scene.add.rectangle(this.x + 7, armY, 3, 8, skinColor); // width 3, height 8
+        // Create arms
+        this.leftArm = this.scene.add.rectangle(this.x - 7, armY, 3, 8, skinColor);
+        this.rightArm = this.scene.add.rectangle(this.x + 7, armY, 3, 8, skinColor);
         
-        // Create legs (skin tone) - below body, oriented vertically
-        this.leftLeg = this.scene.add.rectangle(this.x - 4, legY, 3, 12, skinColor); // width 3, height 12
-        this.rightLeg = this.scene.add.rectangle(this.x + 4, legY, 3, 12, skinColor); // width 3, height 12
+        // Create legs
+        this.leftLeg = this.scene.add.rectangle(this.x - 4, legY, 3, 12, skinColor);
+        this.rightLeg = this.scene.add.rectangle(this.x + 4, legY, 3, 12, skinColor);
         
-        // Create feet (small skin tone circles) - bottom of legs
+        // Create feet
         this.leftFoot = this.scene.add.circle(this.x - 4, feetY, 2, skinColor);
         this.rightFoot = this.scene.add.circle(this.x + 4, feetY, 2, skinColor);
         
-        // Special styling for backstroke (face up) - No longer rotating head, adjust visual if necessary
         if (this.strokeType === 'backstroke') {
-            this.head.setFillStyle(0xffeedd); // Lighter skin tone for face up
-            // Body rotation is not applied anymore, visual adjustments for backstroke might be needed elsewhere if any.
+            this.head.setFillStyle(0xffeedd);
         }
         
         // Group all parts including the cap
@@ -143,19 +122,6 @@ export default class Swimmer {
             this.body, this.head, this.cap, this.leftArm, this.rightArm, 
             this.leftLeg, this.rightLeg, this.leftFoot, this.rightFoot
         ]);
-
-        // Rotate individual parts for portrait mode if applicable
-        // if (this.isPortraitMode) {
-        //     this.body.angle = -90;
-        //     this.head.angle = -90;
-        //     this.cap.angle = -90;
-        //     this.leftArm.angle = -90;
-        //     this.rightArm.angle = -90;
-        //     this.leftLeg.angle = -90;
-        //     this.rightLeg.angle = -90;
-        //     this.leftFoot.angle = -90;
-        //     this.rightFoot.angle = -90;
-        // }
         
         // Store team info for debugging
         this.teamName = teamName;
@@ -165,33 +131,24 @@ export default class Swimmer {
         this.animFrame = 0;
         this.animTimer = 0;
         this.strokeAnimationActive = false;
-        this.waterTrail = []; // Store water trail particles
+        this.waterTrail = [];
         this.maxTrailParticles = 8;
     }
     
     update(time, delta) {
         if (this.finished) return;
         
-        // Handle AI swimming
-        if (!this.isPlayer) {
-            this.updateAI(time, delta);
-        }
+        // Update Logic
+        this.logic.update(time, delta);
         
-        // Update position based on speed
-        this.position += this.speed * (delta / 1000);
-        
-        // Update visual position (always portrait mode)
-        // Portrait mode: swimmers move vertically (bottom to top)
-        // Ensure this.scene.poolWorldLength, this.scene.pixelsPerMeter, and this.scene.raceDistanceMeters are set by RaceScene
-        const startLineYOffset = 100; // How far from the true bottom the visual start line is
-        const actualStartLineY = this.scene.poolWorldLength - startLineYOffset; // e.g. 3000 - 100 = 2900
+        // Update visual position based on logical position
+        const startLineYOffset = 100;
+        const actualStartLineY = this.scene.poolWorldLength - startLineYOffset;
 
         const newY = actualStartLineY - (this.position * this.scene.pixelsPerMeter);
-        this.updatePosition(this.x, newY); // this.x is managed by lane position
+        this.updatePosition(this.x, newY);
 
-        // Finish line check for portrait mode (swimming towards Y=0 or a small offset)
-        // This assumes this.position is correctly tracking progress towards raceConfig.raceDistanceMeters
-        if (this.position >= this.scene.raceDistanceMeters && !this.finished) { // raceDistanceMeters needs to be available
+        if (this.position >= this.scene.raceDistanceMeters && !this.finished) {
             this.finished = true;
             this.finishTime = time;
             this.scene.swimmerFinished(this);
@@ -199,59 +156,14 @@ export default class Swimmer {
         
         // Animate swimming
         this.updateAnimation(time, delta);
-        
-        // Handle momentum decay for player
-        if (this.isPlayer) {
-            if (!this.hasDived) {
-                // Player can't move until they dive
-                this.speed = 0;
-                this.momentum = 0;
-            } else {
-                // Update click frequency tracking
-                this.updateClickFrequency(time);
-                
-                // Decay momentum over time when not tapping
-                this.momentum = Math.max(0, this.momentum - this.momentumDecay * (delta / 1000));
-                
-                // Decay dive bonus over time (gradually lose the advantage)
-                if (this.diveBonus > 1.0) {
-                    this.diveBonus = Math.max(1.0, this.diveBonus - this.diveBonusDecayRate * (delta / 1000));
-                }
-                
-                // Handle speed penalty from miss taps
-                if (this.speedPenaltyTimer > 0) {
-                    this.speedPenaltyTimer -= delta;
-                    if (this.speedPenaltyTimer <= 0) {
-                        this.speedPenaltyMultiplier = 1.0; // Reset penalty
-                    }
-                }
-                
-                // Calculate speed with all multipliers including stroke-specific speed and miss tap penalty
-                const strokeMultiplier = this.getStrokeSpeedMultiplier();
-                this.speed = this.momentum * this.frequencySpeedMultiplier * this.clickRateMultiplier * this.diveBonus * this.speedPenaltyMultiplier * strokeMultiplier;
-            }
-        } else {
-            // AI uses enhanced speed system - average 100 pixels/sec with stroke-specific adjustments
-            const strokeMultiplier = this.getStrokeSpeedMultiplier();
-            this.speed = 5 * (this.aiSkill || 1.0) * strokeMultiplier;
-        }
-    }
-    
-    updateAI(time, delta) {
-        this.aiRhythmTimer += delta;
-        
-        if (this.aiRhythmTimer >= this.aiStrokeInterval * 1000) {
-            this.stroke(time);
-            this.aiRhythmTimer = 0;
-            this.aiStrokeInterval = Phaser.Math.FloatBetween(0.6, 1.0) / this.aiSkill;
-        }
     }
     
     updateAnimation(time, delta) {
         this.animTimer += delta;
         
         // Enhanced swimming animation based on speed and stroke type
-        const animSpeed = Math.max(100, 300 - (this.speed * 2)); // Faster animation when swimming faster
+        // Speed is now managed by logic
+        const animSpeed = Math.max(100, 300 - (this.speed * 20));
         
         if (this.animTimer >= animSpeed) {
             this.animFrame = (this.animFrame + 1) % 8; // More animation frames
@@ -261,7 +173,7 @@ export default class Swimmer {
             this.updateStrokeAnimation();
             
             // Create water trail particles when moving
-            if (this.speed > 10) {
+            if (this.speed > 2) {
                 this.createWaterTrail();
             }
         }
@@ -275,16 +187,11 @@ export default class Swimmer {
             this.body.y = this.y + bobOffset;
             this.head.y = this.y + bobOffset;
             this.cap.y = this.y + bobOffset; // Cap moves with head
-            // Don't bob arms and legs as they have their own stroke animations
         }
     }
     
     updateStrokeAnimation() {
-        const intensity = Math.min(this.speed / 100, 2.0); // Animation intensity based on speed
-
-        // Animations are now unified for vertical orientation
-        // Original X-axis (length of swimmer) is now Screen Y-axis (negative for forward/up, positive for backward/down).
-        // Original Y-axis (width of swimmer) is now Screen X-axis (negative for left, positive for right).
+        const intensity = Math.min(this.speed / 5, 2.0);
 
         // Base Y positions for parts relative to this.y (center of swimmer)
         const armBaseY = this.y; // Arms aligned with body center
@@ -371,7 +278,7 @@ export default class Swimmer {
                 const breastPhase = Math.sin(this.animFrame * Math.PI / 3) * (1 + intensity * 0.5);
                 const armSweepSide = Math.abs(breastPhase) * 10; // Sideways sweep
 
-                // Sideways arm sweep (Screen X-axis)
+                // Sideways arm movement (Screen X-axis)
                 this.leftArm.x = this.x - 7 - armSweepSide;
                 this.rightArm.x = this.x + 7 + armSweepSide;
 
@@ -533,135 +440,23 @@ export default class Swimmer {
         this.rightFoot.y += deltaY;
     }
     
-    // Option B: Update click frequency tracking
-    updateClickFrequency(currentTime) {
-        if (!this.isPlayer) return;
-        
-        // Remove old clicks outside the tracking window
-        this.clickHistory = this.clickHistory.filter(clickTime => 
-            currentTime - clickTime <= this.clickFrequencyWindow
-        );
-        
-        // Calculate clicks per second over the tracking window
-        const clicksInWindow = this.clickHistory.length;
-        const windowSeconds = this.clickFrequencyWindow / 1000;
-        const clicksPerSecond = clicksInWindow / windowSeconds;
-        
-        // Calculate frequency speed multiplier with diminishing returns
-        const frequencyRatio = Math.min(clicksPerSecond / this.maxClickFrequency, 1.0);
-        // Use square root for diminishing returns on frequency bonus
-        const diminishedRatio = Math.sqrt(frequencyRatio);
-        this.frequencySpeedMultiplier = 1.0 + (diminishedRatio * 0.1); // Reduced from 20% to 10% max bonus
-    }
-    
-    // Option C: Calculate click rate multiplier based on recent clicks
-    updateClickRateMultiplier(currentTime) {
-        if (!this.isPlayer || this.recentClickTimes.length < 2) {
-            this.clickRateMultiplier = 1.0;
-            return;
-        }
-        
-        // Calculate average time between recent clicks
-        let totalTimeBetweenClicks = 0;
-        for (let i = 1; i < this.recentClickTimes.length; i++) {
-            totalTimeBetweenClicks += this.recentClickTimes[i] - this.recentClickTimes[i - 1];
-        }
-        
-        const avgTimeBetweenClicks = totalTimeBetweenClicks / (this.recentClickTimes.length - 1);
-        const avgClicksPerSecond = 1000 / avgTimeBetweenClicks; // Convert ms to clicks/second
-        
-        // Calculate multiplier based on how click rate compares to base rate
-        const rateRatio = avgClicksPerSecond / this.baseClickRate;
-        
-        // Apply multiplier with diminishing returns for faster clicking
-        if (rateRatio >= 1.0) {
-            // Faster clicking gets bonus but with diminishing returns
-            // Use logarithmic scaling to reduce effectiveness of very fast clicking
-            const bonusRatio = Math.log(rateRatio) / Math.log(3); // Diminishing returns curve
-            this.clickRateMultiplier = Math.min(1.0 + (bonusRatio * 0.2), 1.2); // Reduced max from 1.4x to 1.2x
-        } else {
-            // Slower clicking gets penalty (down to 0.5x speed for very slow clicking)
-            this.clickRateMultiplier = Math.max(0.5 + (rateRatio * 0.5), 0.5);
-        }
-    }
-    
     stroke(time, keyPressed = null) {
-        const timeSinceLastStroke = time - this.lastStrokeTime;
-        this.lastStrokeTime = time;
-        this.strokeCount++;
+        // Delegate to logic
+        if (!this.isPlayer) return 1.0;
+        if (!this.hasDived) return 0;
         
-        // For AI swimmers, use simple stroke system
-        if (!this.isPlayer) {
-            return 1.0; // AI always has good strokes
-        }
+        const result = this.logic.processStroke(time, keyPressed);
         
-        // Player must have dived first
-        if (!this.hasDived) {
-            return 0; // No movement without dive
-        }
-        
-        let wasCorrectKey = false;
-        let momentumGain = 0;
-        
-        // Record click for frequency tracking (Option B)
-        if (this.isPlayer && keyPressed) {
-            this.totalTapCount++; // Count all taps for accuracy tracking
-            this.clickHistory.push(time);
-            
-            // Record click for recent rate tracking (Option C)
-            this.recentClickTimes.push(time);
-            if (this.recentClickTimes.length > this.maxRecentClicks) {
-                this.recentClickTimes.shift(); // Remove oldest click
-            }
-            
-            // Update click rate multiplier
-            this.updateClickRateMultiplier(time);
-        }
-        
-        // Check if this is the correct alternating key
-        if (keyPressed === this.expectedNextKey) {
-            // Correct alternation - add momentum
-            wasCorrectKey = true;
-            momentumGain = 1.5; // Reduced from 40 to slow progression
-            
-            // Timing bonus for good rhythm (250-700ms for tighter timing window)
-            if (this.strokeCount > 1) {
-                if (timeSinceLastStroke >= 250 && timeSinceLastStroke <= 700) {
-                    momentumGain += 0.5; // Reduced bonus from 10 to 5
-                } else if (timeSinceLastStroke < 250) {
-                    momentumGain += 0; // Reduced bonus from 3 to 2
-                } else if (timeSinceLastStroke > 1000) {
-                    momentumGain -= 1; // Keep penalty the same
-                }
-            }
-            
-            // Add momentum and update expected key
-            this.momentum = Math.min(this.maxMomentum, this.momentum + momentumGain);
-            this.expectedNextKey = keyPressed === 'left' ? 'right' : 'left';
-            
-        } else {
-            // Wrong key - MASSIVE PENALTY for miss tapping
-            wasCorrectKey = false;
-            this.missTapCount++; // Track miss taps
-            this.momentum = Math.max(0, this.momentum - 8); // Increased penalty from 60 to 80
-            
-            // Additional speed penalty that persists
-            this.speedPenaltyTimer = 2000; // 2 second speed penalty
-            this.speedPenaltyMultiplier = 0.7; // 30% speed reduction
-            
-            // Don't update expected key - they need to press the correct one
-        }
-        
-        // Enhanced visual feedback
-        this.createStrokeEffect(wasCorrectKey, momentumGain);
+        // Visual feedback based on result
+        this.createStrokeEffect(result.wasCorrect, result.momentumGain);
         
         // Enhanced body animation based on stroke quality
-        const scaleIntensity = wasCorrectKey ? 1.0 + (momentumGain / 100) : 0.8;
+        const scaleIntensity = result.wasCorrect ? 1.0 + (result.momentumGain / 100) : 0.8;
         this.scene.tweens.add({
             targets: this.body,
             scaleX: 1.0 + (scaleIntensity * 0.3),
             scaleY: 1.0 - (scaleIntensity * 0.2),
-            duration: wasCorrectKey ? 150 : 80,
+            duration: result.wasCorrect ? 150 : 80,
             yoyo: true,
             ease: 'Power2'
         });
@@ -670,14 +465,14 @@ export default class Swimmer {
         const armToAnimate = keyPressed === 'left' ? this.leftArm : this.rightArm;
         this.scene.tweens.add({
             targets: armToAnimate,
-            scaleX: wasCorrectKey ? 1.4 : 0.8,
+            scaleX: result.wasCorrect ? 1.4 : 0.8,
             duration: 120,
             yoyo: true,
             ease: 'Back.easeOut'
         });
         
-        // Add feedback effect for both correct and incorrect strokes
-        if (!wasCorrectKey) {
+        // Text feedback
+        if (!result.wasCorrect) {
             const missIndicator = this.scene.add.text(this.x, this.y - 25, '✗ MISS!', {
                 font: 'bold 14px Arial',
                 fill: '#ff0000',
@@ -695,10 +490,8 @@ export default class Swimmer {
                 }
             });
             
-            // Screen shake for miss
             this.scene.cameras.main.shake(100, 0.005);
             
-            // Show speed penalty indicator
             const penaltyIndicator = this.scene.add.text(this.x, this.y - 50, 'SPEED PENALTY!', {
                 font: 'bold 12px Arial',
                 fill: '#ff6600',
@@ -715,8 +508,7 @@ export default class Swimmer {
                     penaltyIndicator.destroy();
                 }
             });
-        } else if (momentumGain > 50) {
-            // Show "GOOD!" for excellent strokes
+        } else if (result.momentumGain > 50) {
             const goodIndicator = this.scene.add.text(this.x, this.y - 25, 'GOOD!', {
                 font: 'bold 12px Arial',
                 fill: '#00ff00',
@@ -736,6 +528,8 @@ export default class Swimmer {
                 }
             });
         }
+
+        return result.wasCorrect ? 1.0 : 0;
     }
     
     createStrokeEffect(wasCorrectKey, momentumGain) {
@@ -780,35 +574,18 @@ export default class Swimmer {
                 onComplete: () => boostRing.destroy()
             });
         }
-        
-        return wasCorrectKey ? 1.0 : 0;
     }
     
     dive(time, diveTimingBonus = null) {
-        if (this.isPlayer) {
-            // Mark that player has dived and can now swim
-            this.hasDived = true;
-            
-            // Calculate initial momentum with timing bonus (slightly increased base)
-            let baseMomentum = 6; // Slightly increased from 50 to give better start momentum
-            if (diveTimingBonus) {
-                baseMomentum = baseMomentum * diveTimingBonus.multiplier;
-                // Store the dive bonus for continued momentum advantage
-                this.diveBonus = diveTimingBonus.multiplier;
-                this.diveBonusDecayRate = 0.025; // Slightly faster decay from 0.02 to 0.025
-            } else {
-                this.diveBonus = 1.0;
-            }
-            
-            this.momentum = Math.min(this.maxMomentum, baseMomentum);
-            this.lastStrokeTime = time;
-        } else {
-            // AI dive (simple)
-            this.position += 20;
+        let bonus = 1.0;
+        if (diveTimingBonus) {
+            bonus = diveTimingBonus.multiplier;
         }
         
-        // Enhanced visual dive effect based on timing
-        const effectIntensity = diveTimingBonus ? diveTimingBonus.multiplier : 1.0;
+        this.logic.dive(time, bonus);
+
+        // Visual effects
+        const effectIntensity = bonus;
         
         this.scene.tweens.add({
             targets: [this.body, this.head, this.leftArm, this.rightArm],
@@ -818,7 +595,6 @@ export default class Swimmer {
             ease: 'Power2'
         });
         
-        // Enhanced splash effect for dives
         this.createDiveSplash(diveTimingBonus);
     }
     

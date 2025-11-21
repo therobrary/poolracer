@@ -36,6 +36,9 @@ console.log('Creating game with config:', config);
 // Start the game
 const game = new Phaser.Game(config);
 
+// Expose game instance to window for testing
+window.game = game;
+
 console.log('Game created:', game);
 
 // Add simple mobile handling (without complex resizing)

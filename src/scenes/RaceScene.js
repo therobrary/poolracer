@@ -1,6 +1,7 @@
 import Swimmer from '../sprites/Swimmer.js';
 import { raceConfig } from '../config/gameConfig.js';
 import { MobileDetection } from '../utils/MobileDetection.js';
+import { physicsConfig } from '../config/physicsConfig.js';
 
 export default class RaceScene extends Phaser.Scene {
     constructor() {
@@ -50,16 +51,8 @@ export default class RaceScene extends Phaser.Scene {
         const playerSwimmer = this.swimmers.find(s => s.isPlayer);
 
         if (playerSwimmer) {
-            // Make the camera follow the player swimmer
-            // Parameters: target, roundPixels, lerpX, lerpY, offsetX, offsetY
-            // We want smooth follow on Y, no follow on X (camera stays centered horizontally)
-            // offsetY will position the player a bit below the center of the viewport.
-            // For a screen height of, say, 720, an offset of 150-200 might be good.
             const verticalOffset = height * 0.25; // Player at 1/4 from bottom of screen
             this.cameras.main.startFollow(playerSwimmer.body, true, 0.1, 0.1, 0, verticalOffset);
-            // Note: Following playerSwimmer.body (a Phaser GameObject) is typical.
-            // If playerSwimmer itself is a Container, you might follow that.
-            // Ensure playerSwimmer.body is the correct main visual part to follow.
         } else {
             console.error("Player swimmer not found, camera follow not initiated.");
         }
@@ -77,6 +70,10 @@ export default class RaceScene extends Phaser.Scene {
         // Input handling
         this.cursors = this.input.keyboard.createCursorKeys();
         this.spaceKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+        // Add WASD support
+        this.keyW = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W);
+        this.keyA = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A);
+        this.keyD = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D);
         
         // Create mobile controls if needed
         if (this.isMobile) {
@@ -89,7 +86,6 @@ export default class RaceScene extends Phaser.Scene {
     
     createPool() {
         const width = this.cameras.main.width;
-        // const height = this.cameras.main.height; // Screen height, not pool world length
 
         // Pool Background
         this.add.rectangle(width / 2, this.poolWorldLength / 2, width, this.poolWorldLength, 0x0055aa); // Darker blue for depth
@@ -107,6 +103,17 @@ export default class RaceScene extends Phaser.Scene {
         this.add.rectangle(width / 2, startLineY, width, 4, 0x00ff00);  // Start line (green)
         this.add.rectangle(width / 2, finishLineY, width, 4, 0xff0000); // Finish line (red)
 
+        // Lane Numbers at the bottom (start)
+        for (let i = 0; i < raceConfig.lanes; i++) {
+            const laneX = firstLaneX + (i * laneWorldWidth);
+            this.add.text(laneX, startLineY + 30, `${i + 1}`, {
+                font: 'bold 24px Arial',
+                fill: '#ffffff',
+                stroke: '#000000',
+                strokeThickness: 2
+            }).setOrigin(0.5);
+        }
+
         // Halfway marker
         const halfwayY = this.poolWorldLength / 2;
         this.add.rectangle(width / 2, halfwayY, width, 2, 0xcccccc);
@@ -118,117 +125,8 @@ export default class RaceScene extends Phaser.Scene {
         }); // style
     }
     
-    // createPortraitPool() can be removed or kept if it has other uses, but is not called by createPool anymore.
-    createPortraitPool() {
-        const width = this.cameras.main.width;
-        const height = this.cameras.main.height;
-        const config = this.portraitConfig;
-        // const laneWidth = config.laneWidth;
-        
-        // Enhanced pool background with gradient
-        const poolGradient = this.add.rectangle(width / 2, height / 2, width, height, 0x0066cc);
-        
-        // Add water effects
-        this.waterEffects = [];
-        for (let i = 0; i < 10; i++) {
-            const bubble = this.add.circle(
-                Phaser.Math.Between(50, width - 50),
-                Phaser.Math.Between(100, height - 200),
-                Phaser.Math.Between(2, 6),
-                0x87ceeb,
-                0.3
-            );
-            
-            this.waterEffects.push(bubble);
-            
-            this.tweens.add({
-                targets: bubble,
-                x: bubble.x + Phaser.Math.Between(-20, 20),
-                alpha: 0,
-                duration: Phaser.Math.Between(3000, 6000),
-                repeat: -1,
-                yoyo: true,
-                ease: 'Sine.easeInOut'
-            });
-        }
-        
-        // Vertical lane dividers for portrait mode
-        const laneWidth = config && config.laneWidth ? config.laneWidth : width * 0.8 / raceConfig.lanes;
-        const startX = (width - (laneWidth * raceConfig.lanes)) / 2;
-        for (let i = 1; i < raceConfig.lanes; i++) {
-            const x = startX + (i * laneWidth);
-            
-            // Lane rope (vertical dashed line)
-            // This loop should use this.poolWorldLength
-            for (let yPos = 100; yPos < this.poolWorldLength - 100; yPos += 20) { // Example change
-                const rope = this.add.rectangle(x, yPos + 10, 2, 10, 0xffffff);
-                
-                this.tweens.add({
-                    targets: rope,
-                    x: x + Math.sin((yPos / 100) * Math.PI) * 2,
-                    duration: 2000 + (yPos * 10),
-                    repeat: -1,
-                    yoyo: true,
-                    ease: 'Sine.easeInOut'
-                });
-            }
-        }
-        
-        // Pool edges - should use this.poolWorldLength
-        this.add.rectangle(width / 2, 5, width * 0.9, 10, 0x333333); // Top edge
-        this.add.rectangle(width / 2, this.poolWorldLength - 5, width * 0.9, 10, 0x333333); // Bottom edge
-        
-        // Start and finish lines (horizontal for portrait) - should use this.poolWorldLength
-        const newStartLineY = this.poolWorldLength - 50; // Near bottom of world
-        const newFinishLineY = 50; // Near top of world
-
-        const startLine = this.add.rectangle(width / 2, newStartLineY, width * 0.9, 4, 0x00ff00);
-        const finishLine = this.add.rectangle(width / 2, newFinishLineY, width * 0.9, 4, 0xff0000);
-        
-        // Animated lines
-        this.tweens.add({
-            targets: startLine,
-            alpha: 0.6,
-            duration: 1000,
-            repeat: -1,
-            yoyo: true,
-            ease: 'Sine.easeInOut'
-        });
-        
-        this.tweens.add({
-            targets: finishLine,
-            alpha: 0.8,
-            scaleY: 1.2,
-            duration: 800,
-            repeat: -1,
-            yoyo: true,
-            ease: 'Sine.easeInOut'
-        });
-        
-        // Halfway marker - should use this.poolWorldLength
-        const halfwayYPortrait = this.poolWorldLength / 2;
-        const halfwayMarker = this.add.rectangle(width / 2, halfwayYPortrait, width * 0.9, 2, 0xcccccc);
-        
-        this.add.text(width / 2, halfwayYPortrait - 20, `${this.raceDistanceMeters / 2}m`, {
-            font: '12px Arial',
-            fill: '#ffffff',
-            stroke: '#000000',
-            strokeThickness: 1
-        }).setOrigin(0.5);
-        
-        this.tweens.add({
-            targets: halfwayMarker,
-            alpha: 0.7,
-            duration: 1500,
-            repeat: -1,
-            yoyo: true,
-            ease: 'Sine.easeInOut'
-        });
-    }
-    
     createSwimmers() {
         const width = this.cameras.main.width;
-        // const height = this.cameras.main.height; // Not directly needed for Y position anymore
         
         const laneWorldWidth = width * 0.8 / raceConfig.lanes;
         const firstLaneX = (width - (laneWorldWidth * raceConfig.lanes)) / 2 + (laneWorldWidth / 2);
@@ -365,7 +263,7 @@ export default class RaceScene extends Phaser.Scene {
         // Instructions (adapt for mobile and orientation)
         const instructionTextContent = this.isMobile ?
             'TAP DIVE button, then alternate LEFT/RIGHT buttons to swim!' :
-            'SPACEBAR to dive, then alternate LEFT/RIGHT keys to swim!';
+            'SPACEBAR (or W) to dive, then alternate LEFT/RIGHT (or A/D) to swim!';
         
         const instructionFontSize = this.isPortrait ? '14px' : (this.isMobile ? '16px' : '18px');
             
@@ -467,9 +365,9 @@ export default class RaceScene extends Phaser.Scene {
         const raceTime = (time - this.startTime) / 1000;
         this.timerText.setText(`Time: ${raceTime.toFixed(2)}`);
         
-        // Failsafe: End race after 60 seconds regardless
-        if (raceTime > 60) {
-            console.log('FAILSAFE: Race timeout after 60 seconds');
+        // Failsafe: End race after 90 seconds regardless (increased from 60)
+        if (raceTime > 90) {
+            console.warn('Race timeout after 90 seconds - forcing end');
             this.forceEndRace();
             return;
         }
@@ -483,22 +381,24 @@ export default class RaceScene extends Phaser.Scene {
         // Check if any swimmer has finished and force end if needed
         const anyFinished = this.swimmers.some(swimmer => swimmer.finished);
         if (anyFinished && this.finishedSwimmers.length === 0) {
-            console.log('FAILSAFE: Swimmer finished but not recorded, forcing race end');
-            this.forceEndRace();
-            return;
+            // Wait a moment before forcing end, giving swimmerFinished callback a chance to run
+            // But if it persists, force it.
+            // This logic was a bit aggressive. swimmerFinished should handle it.
+            // If swimmer.finished is true, swimmerFinished should have been called.
         }
         
         // Update momentum meter and UI for player
         const player = this.swimmers[raceConfig.playerLane];
         if (player) {
             // Update momentum bar
-            const momentumWidth = (player.momentum / player.maxMomentum) * 80;
+            const maxM = physicsConfig.maxMomentum;
+            const momentumWidth = (player.momentum / maxM) * 80;
             this.momentumBar.width = Math.max(0, momentumWidth);
             
             // Color based on momentum level
-            if (player.momentum > 130) {
+            if (player.momentum > maxM * 0.8) {
                 this.momentumBar.setFillStyle(0x00ff00); // Green - high momentum
-            } else if (player.momentum > 70) {
+            } else if (player.momentum > maxM * 0.4) {
                 this.momentumBar.setFillStyle(0xffff00); // Yellow - medium momentum
             } else {
                 this.momentumBar.setFillStyle(0xff0000); // Red - low momentum
@@ -584,10 +484,10 @@ export default class RaceScene extends Phaser.Scene {
                 this.nextKeyIndicator.setFill('#ffff00');
             } else {
                 if (player.expectedNextKey === 'left') {
-                    this.nextKeyIndicator.setText(this.isMobile ? '← TAP LEFT' : '← PRESS LEFT');
+                    this.nextKeyIndicator.setText(this.isMobile ? '← TAP LEFT' : '← PRESS LEFT (A)');
                     this.nextKeyIndicator.setFill('#00ff00');
                 } else {
-                    this.nextKeyIndicator.setText(this.isMobile ? 'TAP RIGHT →' : 'PRESS RIGHT →');
+                    this.nextKeyIndicator.setText(this.isMobile ? 'TAP RIGHT →' : 'PRESS RIGHT → (D)');
                     this.nextKeyIndicator.setFill('#00ff00');
                 }
             }
@@ -601,10 +501,10 @@ export default class RaceScene extends Phaser.Scene {
             if (!player.hasDived) {
                 this.diveStatusText.setText('Press SPACEBAR to dive!');
                 this.diveStatusText.setFill('#ffff00');
-            } else if (player.momentum > 80) {
+            } else if (player.momentum > maxM * 0.5) {
                 this.diveStatusText.setText('Swimming fast!');
                 this.diveStatusText.setFill('#00ff00');
-            } else if (player.momentum > 30) {
+            } else if (player.momentum > maxM * 0.2) {
                 this.diveStatusText.setText('Keep alternating!');
                 this.diveStatusText.setFill('#ffff00');
             } else {
@@ -618,8 +518,8 @@ export default class RaceScene extends Phaser.Scene {
         const player = this.swimmers[raceConfig.playerLane];
         if (!player) return;
         
-        // Dive start
-        if (this.canDive && Phaser.Input.Keyboard.JustDown(this.spaceKey)) {
+        // Dive start (Space or W)
+        if (this.canDive && (Phaser.Input.Keyboard.JustDown(this.spaceKey) || Phaser.Input.Keyboard.JustDown(this.keyW))) {
             const diveTimingBonus = this.calculateDiveTimingBonus(time);
             player.dive(time, diveTimingBonus);
             this.showDiveTimingFeedback(diveTimingBonus);
@@ -628,9 +528,9 @@ export default class RaceScene extends Phaser.Scene {
         
         // Swimming strokes
         let keyPressed = null;
-        if (Phaser.Input.Keyboard.JustDown(this.cursors.left)) {
+        if (Phaser.Input.Keyboard.JustDown(this.cursors.left) || Phaser.Input.Keyboard.JustDown(this.keyA)) {
             keyPressed = 'left';
-        } else if (Phaser.Input.Keyboard.JustDown(this.cursors.right)) {
+        } else if (Phaser.Input.Keyboard.JustDown(this.cursors.right) || Phaser.Input.Keyboard.JustDown(this.keyD)) {
             keyPressed = 'right';
         }
         

@@ -2,28 +2,71 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NVSL Champions: Rolling Hills Rising</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Rolling Hills Racers</title>
     <style>
         body {
             margin: 0;
             padding: 0;
-            background: #1a1a2e;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
             display: flex;
             justify-content: center;
             align-items: center;
             min-height: 100vh;
             font-family: Arial, sans-serif;
+            overflow: hidden;
+            touch-action: manipulation;
+            -webkit-user-select: none;
+            -moz-user-select: none;
+            -ms-user-select: none;
+            user-select: none;
         }
         #game-container {
-            border: 2px solid #16213e;
+            border: 3px solid #66ccff;
+            border-radius: 12px;
+            box-shadow:
+                0 0 20px rgba(102, 204, 255, 0.3),
+                0 0 40px rgba(102, 204, 255, 0.1),
+                inset 0 0 20px rgba(0, 102, 204, 0.1);
+            background: #000;
+            max-width: 95vw;
+            max-height: 95vh;
+        }
+        #game-container canvas {
+            display: block;
             border-radius: 8px;
+            touch-action: none;
+        }
+
+        /* Mobile-specific styles */
+        @media (max-width: 768px) {
+            #game-container {
+                border-width: 2px;
+                border-radius: 8px;
+                max-width: 98vw;
+                max-height: 98vh;
+            }
+        }
+
+        @media (orientation: portrait) {
+            body {
+                align-items: flex-start;
+                padding-top: 10px;
+            }
         }
     </style>
 </head>
 <body>
     <div id="game-container"></div>
-    <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+    <input type="text" id="nameInput" style="display: none;">
+    <!-- Use local phaser for offline/test environment -->
+    <script src="node_modules/phaser/dist/phaser.min.js"></script>
+    <!-- Fallback to CDN if local fails (for production) -->
+    <script>
+        if (typeof Phaser === 'undefined') {
+            document.write('<script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"><\/script>');
+        }
+    </script>
     <script type="module" src="src/main.js"></script>
 </body>
 </html>
